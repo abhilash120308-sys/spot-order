@@ -1,8 +1,17 @@
 import { createClient } from '@supabase/supabase-js';
 
-// Read Vite environment variables
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+// Read and sanitize Vite environment variables
+const rawUrl = import.meta.env.VITE_SUPABASE_URL || '';
+const rawKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+
+// Clean up url (strip trailing /rest/v1 and trailing slashes if accidentally pasted)
+const supabaseUrl = typeof rawUrl === 'string'
+  ? rawUrl.trim().replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '')
+  : '';
+
+const supabaseAnonKey = typeof rawKey === 'string'
+  ? rawKey.trim()
+  : '';
 
 /**
  * Checks if Supabase credentials are configured and valid (not empty or default placeholders)

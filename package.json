@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "server": "node server/index.js",
-    "fullstack": "concurrently \"node server/index.js\" \"vite --host\""
+    "fullstack": "concurrently \"node server/index.js\" \"vite --host\"",
+    "test:supabase": "node scripts/test-supabase.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
