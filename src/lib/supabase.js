@@ -1,44 +1,21 @@
 import { createClient } from '@supabase/supabase-js';
 
-// Canonical project credentials for Raja Foods (serves as guaranteed fallback)
-const CANONICAL_SUPABASE_URL = 'https://kywpjrwqwpeeiygmutbe.supabase.co';
-const CANONICAL_SUPABASE_ANON_KEY = 'sb_publishable_S4VPReUV4BpRrZTlANcWDQ_57CaX0DY';
+// Read Vite environment variables directly from root .env
+const envUrl = import.meta.env.VITE_SUPABASE_URL;
+const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-// Read Vite environment variables safely
-const envUrl = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SUPABASE_URL : '';
-const envKey = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SUPABASE_ANON_KEY : '';
+// Clean and normalize URLs (strip any accidental quotes or trailing slashes)
+const clean = (val) => (val && typeof val === 'string' ? val.trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '') : '');
 
-// Helper to sanitize URL (remove surrounding quotes, trailing /rest/v1, trailing slashes)
-const cleanUrl = (val) => {
-  if (!val || typeof val !== 'string') return '';
-  return val
-    .trim()
-    .replace(/^["']|["']$/g, '')
-    .replace(/\/rest\/v1\/?$/, '')
-    .replace(/\/+$/, '');
-};
-
-// Helper to sanitize API Key
-const cleanKey = (val) => {
-  if (!val || typeof val !== 'string') return '';
-  return val.trim().replace(/^["']|["']$/g, '');
-};
-
-// Resolve active credentials: prefer environment variables, fallback to canonical
-export const supabaseUrl = cleanUrl(envUrl) || CANONICAL_SUPABASE_URL;
-export const supabaseAnonKey = cleanKey(envKey) || CANONICAL_SUPABASE_ANON_KEY;
+export const supabaseUrl = clean(envUrl) || 'https://kywpjrwqwpeeiygmutbe.supabase.co';
+export const supabaseAnonKey = clean(envKey) || 'sb_publishable_S4VPReUV4BpRrZTlANcWDQ_57CaX0DY';
 
 /**
- * Checks if Supabase credentials are valid and ready to use
+ * Checks if Supabase credentials are valid and ready to use.
+ * No placeholder checks blocking real credentials - verifies valid URL & Anon Key.
  */
 export const isSupabaseConfigured = () => {
-  return Boolean(
-    supabaseUrl &&
-    supabaseAnonKey &&
-    supabaseUrl.startsWith('http') &&
-    !supabaseUrl.includes('your-project-ref') &&
-    !supabaseAnonKey.includes('your-supabase-anon-key')
-  );
+  return Boolean(supabaseUrl && supabaseAnonKey && supabaseUrl.startsWith('http'));
 };
 
 /**
@@ -53,9 +30,5 @@ export const supabase = isSupabaseConfigured()
       },
     })
   : null;
-
-if (typeof window !== 'undefined' && isSupabaseConfigured()) {
-  console.log('[Supabase] Client initialized successfully for:', supabaseUrl);
-}
 
 export default supabase;

@@ -365,8 +365,8 @@ export const AuthProvider = ({ children }) => {
    * Sign In with Google OAuth via Supabase
    */
   const loginWithGoogle = async () => {
-    if (!isSupabaseConfigured() || !supabase) {
-      return { success: false, message: 'Supabase is not configured yet.' };
+    if (!supabase) {
+      return { success: false, message: 'Authentication service is initializing. Please try again.' };
     }
 
     try {
