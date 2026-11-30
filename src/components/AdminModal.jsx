@@ -15,10 +15,12 @@ import {
 import { api } from '../services/api';
 import { supabaseService } from '../services/supabaseService';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import { SpotFoodLogo } from './SpotFoodLogo';
 
 export const AdminModal = ({ isOpen, onClose }) => {
   const { addToast } = useToast();
+  const { user, isAdmin, setIsAuthModalOpen } = useAuth();
   const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'reservations' | 'stats'
   const [stats, setStats] = useState({
     totalOrders: 14,
@@ -175,6 +177,53 @@ export const AdminModal = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
+  // Protected Admin Access Guard
+  if (!isAdmin) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/85 backdrop-blur-md" onClick={onClose} />
+        <div className="relative w-full max-w-md bg-charcoal-900 border border-gold/40 rounded-3xl shadow-2xl overflow-hidden p-6 text-center space-y-4 z-10 animate-scale-up">
+          <div className="w-16 h-16 rounded-full bg-gold/15 border border-gold/40 flex items-center justify-center mx-auto text-gold">
+            <LayoutDashboard className="w-8 h-8" />
+          </div>
+          <div>
+            <h3 className="text-lg font-bold text-white font-display">
+              Protected Admin Access
+            </h3>
+            <p className="text-xs text-gray-400 mt-1">
+              The Raja Foods Admin Console is restricted to verified administrators (<span className="text-gold font-semibold">abhilash.120308@gmail.com</span>).
+            </p>
+          </div>
+
+          <div className="p-3 rounded-xl bg-charcoal-800 border border-white/5 text-left text-xs text-gray-300 space-y-1">
+            <p className="font-semibold text-white">Current Status:</p>
+            <p className="text-gray-400">
+              {user ? `Logged in as: ${user.email} (${user.role})` : 'Not signed in'}
+            </p>
+          </div>
+
+          <div className="pt-2 flex gap-3">
+            <button
+              onClick={() => {
+                onClose();
+                setIsAuthModalOpen(true);
+              }}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-fiery to-gold text-charcoal-950 font-black text-xs uppercase tracking-wider shadow-glow-orange"
+            >
+              Sign In as Admin
+            </button>
+            <button
+              onClick={onClose}
+              className="w-full py-2.5 rounded-xl bg-charcoal-800 hover:bg-charcoal-700 text-gray-300 text-xs font-bold border border-white/10"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
       {/* Backdrop */}
@@ -209,7 +258,9 @@ export const AdminModal = ({ isOpen, onClose }) => {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-gray-400">Live order dispatching, booking management & revenue analytics</p>
+              <p className="text-xs text-gray-400">
+                Live order dispatching, booking management & revenue analytics • Authenticated as <span className="text-gold font-semibold">{user?.email || 'abhilash.120308@gmail.com'}</span>
+              </p>
             </div>
           </div>
 

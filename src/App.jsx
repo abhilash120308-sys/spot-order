@@ -15,6 +15,7 @@ import { CheckoutModal } from './components/CheckoutModal';
 import { OrderSuccessModal } from './components/OrderSuccessModal';
 import { AuthModal } from './components/AuthModal';
 import { AdminModal } from './components/AdminModal';
+import { MyOrdersModal } from './components/MyOrdersModal';
 
 export function AppContent() {
   const { isAdminModalOpen, setIsAdminModalOpen } = useAuth();
@@ -86,6 +87,9 @@ export function AppContent() {
 
       {/* Authentication Modal */}
       <AuthModal />
+
+      {/* Customer Live Orders & Bookings Modal */}
+      <MyOrdersModal />
 
       {/* Admin Panel Console */}
       <AdminModal

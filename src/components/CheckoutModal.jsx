@@ -71,6 +71,7 @@ export const CheckoutModal = ({ isOpen, onClose, onOrderSuccess }) => {
     setIsSubmitting(true);
 
     const payload = {
+      userId: user?.id || null,
       customer: { ...formData },
       items: [...cartItems],
       subtotal,

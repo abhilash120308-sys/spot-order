@@ -74,10 +74,14 @@ export const TableReservation = () => {
     }
 
     setIsSubmitting(true);
+    const reservationPayload = {
+      ...formData,
+      userId: user?.id || null,
+    };
     // Save table booking directly to Supabase reservations table
-    supabaseService.createReservation(formData).then((res) => {
+    supabaseService.createReservation(reservationPayload).then((res) => {
       const confirmation = res.reservation;
-      api.createReservation(formData).catch(() => {});
+      api.createReservation(reservationPayload).catch(() => {});
       setBookingConfirmed(confirmation);
       setIsSubmitting(false);
       addToast(`🎉 Table reserved! Reference: ${confirmation.refCode}`, 'success');

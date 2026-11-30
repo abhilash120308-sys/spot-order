@@ -81,22 +81,27 @@ class SupabaseService {
         orderPayload.customer?.instructions ? `(Note: ${orderPayload.customer.instructions})` : ''
       ].filter(Boolean).join(', ');
 
+      const orderRow = {
+        id: orderId,
+        customer_name: orderPayload.customer?.name || 'Customer',
+        customer_phone: orderPayload.customer?.phone || '',
+        delivery_address: addressParts || 'Dine-in / Pickup',
+        items: orderPayload.items || [],
+        subtotal: Number(orderPayload.subtotal) || 0,
+        gst: Number(orderPayload.gst) || 0,
+        total_amount: Number(orderPayload.grandTotal) || 0,
+        payment_method: orderPayload.paymentMethod || 'upi',
+        status: 'In Kitchen',
+      };
+
+      const userId = orderPayload.userId || orderPayload.user_id;
+      if (userId && !userId.startsWith('usr-local-')) {
+        orderRow.user_id = userId;
+      }
+
       const { data, error } = await supabase
         .from('orders')
-        .insert([
-          {
-            id: orderId,
-            customer_name: orderPayload.customer?.name || 'Customer',
-            customer_phone: orderPayload.customer?.phone || '',
-            delivery_address: addressParts || 'Dine-in / Pickup',
-            items: orderPayload.items || [],
-            subtotal: Number(orderPayload.subtotal) || 0,
-            gst: Number(orderPayload.gst) || 0,
-            total_amount: Number(orderPayload.grandTotal) || 0,
-            payment_method: orderPayload.paymentMethod || 'upi',
-            status: 'In Kitchen',
-          }
-        ])
+        .insert([orderRow])
         .select()
         .single();
 
@@ -151,20 +156,25 @@ class SupabaseService {
         reservationPayload.specialRequest
       ].filter(Boolean).join(' • ');
 
+      const reservationRow = {
+        id: refCode,
+        customer_name: reservationPayload.name || 'Guest',
+        customer_phone: reservationPayload.phone || '',
+        reservation_date: dateVal,
+        time_slot: reservationPayload.time || '07:30 PM',
+        guests: parseInt(reservationPayload.guests, 10) || 2,
+        special_requests: notes || 'Standard Table',
+        status: 'Confirmed',
+      };
+
+      const userId = reservationPayload.userId || reservationPayload.user_id;
+      if (userId && !userId.startsWith('usr-local-')) {
+        reservationRow.user_id = userId;
+      }
+
       const { data, error } = await supabase
         .from('reservations')
-        .insert([
-          {
-            id: refCode,
-            customer_name: reservationPayload.name || 'Guest',
-            customer_phone: reservationPayload.phone || '',
-            reservation_date: dateVal,
-            time_slot: reservationPayload.time || '07:30 PM',
-            guests: parseInt(reservationPayload.guests, 10) || 2,
-            special_requests: notes || 'Standard Table',
-            status: 'Confirmed',
-          }
-        ])
+        .insert([reservationRow])
         .select()
         .single();
 
@@ -347,6 +357,95 @@ class SupabaseService {
     } catch (e) {
       console.warn('[Supabase Realtime] Setup error:', e.message);
       return () => {};
+    }
+  }
+
+  /**
+   * Fetch orders for a specific customer/user
+   */
+  async getUserOrders(userId) {
+    if (!this.isReady() || !userId) return [];
+
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.warn('[Supabase] Fetch user orders failed:', error.message);
+        return [];
+      }
+
+      if (!data) return [];
+
+      return data.map((row) => {
+        let normalizedStatus = 'in_kitchen';
+        if (row.status === 'Out for Delivery') normalizedStatus = 'out_for_delivery';
+        else if (row.status === 'Delivered') normalizedStatus = 'delivered';
+        else if (row.status === 'Cancelled') normalizedStatus = 'cancelled';
+        else normalizedStatus = (row.status || 'in_kitchen').toLowerCase().replace(/\s+/g, '_');
+
+        return {
+          orderId: row.id,
+          customer: {
+            name: row.customer_name,
+            phone: row.customer_phone,
+            address: row.delivery_address,
+          },
+          items: Array.isArray(row.items) ? row.items : [],
+          grandTotal: Number(row.total_amount) || 0,
+          subtotal: Number(row.subtotal) || 0,
+          gst: Number(row.gst) || 0,
+          orderStatus: normalizedStatus,
+          placedAt: new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          placedDate: new Date(row.created_at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+          paymentMethod: row.payment_method,
+          rawStatus: row.status,
+          createdAt: row.created_at,
+        };
+      });
+    } catch (err) {
+      console.warn('[Supabase] getUserOrders error:', err.message);
+      return [];
+    }
+  }
+
+  /**
+   * Fetch reservations for a specific customer/user
+   */
+  async getUserReservations(userId) {
+    if (!this.isReady() || !userId) return [];
+
+    try {
+      const { data, error } = await supabase
+        .from('reservations')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.warn('[Supabase] Fetch user reservations failed:', error.message);
+        return [];
+      }
+
+      if (!data) return [];
+
+      return data.map((row) => ({
+        refCode: row.id,
+        name: row.customer_name,
+        phone: row.customer_phone,
+        date: row.reservation_date,
+        time: row.time_slot,
+        guests: String(row.guests),
+        occasion: row.special_requests || 'Standard Table',
+        status: (row.status || 'confirmed').toLowerCase(),
+        createdAt: row.created_at,
+      }));
+    } catch (err) {
+      console.warn('[Supabase] getUserReservations error:', err.message);
+      return [];
     }
   }
 }

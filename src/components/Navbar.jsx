@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   ShoppingBag, 
   Calendar, 
@@ -7,25 +7,48 @@ import {
   User, 
   LayoutDashboard,
   ShieldCheck,
-  Activity
+  Activity,
+  ChevronDown,
+  LogOut,
+  Sparkles
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { SpotFoodLogo } from './SpotFoodLogo';
 
 export const Navbar = ({ onOpenReservation }) => {
   const { totalItemCount, setIsCartOpen } = useCart();
-  const { user, isAdmin, setIsAuthModalOpen, setIsAdminModalOpen } = useAuth();
+  const { 
+    user, 
+    isAdmin, 
+    logout, 
+    setIsAuthModalOpen, 
+    setIsAdminModalOpen, 
+    setIsOrdersModalOpen 
+  } = useAuth();
+  const { addToast } = useToast();
+
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isServerLive, setIsServerLive] = useState(false);
+  const accountMenuRef = useRef(null);
 
   useEffect(() => {
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 30);
     };
     window.addEventListener('scroll', handleScroll);
+
+    // Close account dropdown on outside click
+    const handleClickOutside = (e) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target)) {
+        setIsAccountMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
 
     // Probe backend API
     api.checkHealth().then((res) => {
@@ -34,7 +57,10 @@ export const Navbar = ({ onOpenReservation }) => {
       }
     }).catch(() => {});
 
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
   }, []);
 
   const navLinks = [
@@ -45,6 +71,12 @@ export const Navbar = ({ onOpenReservation }) => {
     { name: 'Reviews', href: '#reviews' },
     { name: 'Contact', href: '#contact' },
   ];
+
+  const handleSignOut = () => {
+    logout();
+    setIsAccountMenuOpen(false);
+    addToast('You have been logged out securely.', 'info');
+  };
 
   return (
     <>
@@ -61,7 +93,7 @@ export const Navbar = ({ onOpenReservation }) => {
             <a
               href="#home"
               className="flex items-center focus:outline-none transition-transform duration-300 hover:scale-105"
-              aria-label="Raja's Foods Home"
+              aria-label="Raja Foods Home"
             >
               <SpotFoodLogo size="md" />
             </a>
@@ -79,7 +111,7 @@ export const Navbar = ({ onOpenReservation }) => {
               ))}
             </nav>
 
-            {/* Actions: Admin, Auth, Book Table & Cart Drawer Trigger */}
+            {/* Actions: Admin, Auth Dropdown, Book Table & Cart Drawer Trigger */}
             <div className="flex items-center space-x-2.5">
               {/* Server Status Pill */}
               <div className="hidden xl:flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-charcoal-800 border border-white/5 text-[10px] font-semibold">
@@ -100,16 +132,110 @@ export const Navbar = ({ onOpenReservation }) => {
                 </button>
               )}
 
-              {/* User Profile / Login Trigger */}
-              <button
-                onClick={() => setIsAuthModalOpen(true)}
-                className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-charcoal-800 hover:bg-charcoal-700 border border-white/10 text-xs font-semibold text-gray-200 transition-all hover:border-fiery/40"
-              >
-                <User className="w-4 h-4 text-fiery" />
-                <span className="hidden sm:inline">
-                  {user ? user.name.split(' ')[0] : 'Sign In'}
-                </span>
-              </button>
+              {/* User Account / Sign In Dropdown Button */}
+              <div className="relative" ref={accountMenuRef}>
+                {user ? (
+                  <button
+                    onClick={() => setIsAccountMenuOpen(!isAccountMenuOpen)}
+                    className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-charcoal-800 hover:bg-charcoal-700 border border-white/10 text-xs font-semibold text-gray-200 transition-all hover:border-fiery/50 shadow-sm"
+                  >
+                    <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-fiery to-gold flex items-center justify-center text-charcoal-950 font-black text-[11px] overflow-hidden flex-shrink-0">
+                      {user.avatarUrl ? (
+                        <img src={user.avatarUrl} alt={user.name} className="w-full h-full object-cover" />
+                      ) : (
+                        (user.name || 'U').charAt(0).toUpperCase()
+                      )}
+                    </div>
+                    <span className="hidden sm:inline font-bold text-white max-w-[100px] truncate">
+                      {user.name.split(' ')[0]}
+                    </span>
+                    <ChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${isAccountMenuOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setIsAuthModalOpen(true)}
+                    className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-charcoal-800 hover:bg-charcoal-700 border border-white/10 text-xs font-semibold text-gray-200 transition-all hover:border-fiery/40"
+                  >
+                    <User className="w-4 h-4 text-fiery" />
+                    <span className="hidden sm:inline">Sign In</span>
+                  </button>
+                )}
+
+                {/* Account Dropdown Menu (Desktop) */}
+                {isAccountMenuOpen && user && (
+                  <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-charcoal-900 border border-white/15 shadow-2xl p-2 z-50 backdrop-blur-xl animate-scale-up">
+                    <div className="px-3 py-2.5 border-b border-white/10 mb-1">
+                      <p className="text-xs font-bold text-white truncate">{user.name}</p>
+                      <p className="text-[11px] text-gray-400 truncate">{user.email}</p>
+                      <div className="mt-1.5">
+                        <span className={`inline-block text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                          user.role === 'admin'
+                            ? 'bg-gold/20 text-gold border border-gold/40'
+                            : 'bg-fiery/20 text-fiery border border-fiery/30'
+                        }`}>
+                          {user.role === 'admin' ? '👑 Admin' : '🍽️ Diner Profile'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        setIsOrdersModalOpen(true);
+                      }}
+                      className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-gray-200 hover:text-white hover:bg-white/5 transition-all text-left"
+                    >
+                      <ShoppingBag className="w-4 h-4 text-fiery" />
+                      <span>My Orders & Live Tracking</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        setIsOrdersModalOpen(true);
+                      }}
+                      className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-gray-200 hover:text-white hover:bg-white/5 transition-all text-left"
+                    >
+                      <Calendar className="w-4 h-4 text-gold" />
+                      <span>My Table Bookings</span>
+                    </button>
+
+                    {isAdmin && (
+                      <button
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          setIsAdminModalOpen(true);
+                        }}
+                        className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-gold hover:text-white hover:bg-gold/15 transition-all text-left"
+                      >
+                        <LayoutDashboard className="w-4 h-4 text-gold" />
+                        <span>Admin Console</span>
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        setIsAuthModalOpen(true);
+                      }}
+                      className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-gray-400 hover:text-white hover:bg-white/5 transition-all text-left"
+                    >
+                      <User className="w-4 h-4 text-gray-400" />
+                      <span>Account Details</span>
+                    </button>
+
+                    <div className="pt-1 mt-1 border-t border-white/10">
+                      <button
+                        onClick={handleSignOut}
+                        className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 transition-all text-left"
+                      >
+                        <LogOut className="w-4 h-4 text-rose-400" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Table Booking CTA */}
               <button
@@ -149,6 +275,28 @@ export const Navbar = ({ onOpenReservation }) => {
         {/* Mobile Dropdown Drawer */}
         {mobileMenuOpen && (
           <div className="md:hidden glass-dropdown border-b border-white/10 px-4 pt-4 pb-6 mt-3 space-y-3 animate-fadeIn">
+            {/* User Profile Card on Mobile */}
+            {user && (
+              <div className="p-3 rounded-2xl bg-charcoal-800/90 border border-white/10 flex items-center justify-between">
+                <div className="flex items-center space-x-3">
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-fiery to-gold flex items-center justify-center text-charcoal-950 font-bold text-xs">
+                    {(user.name || 'U').charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <h5 className="text-xs font-bold text-white">{user.name}</h5>
+                    <p className="text-[10px] text-gray-400">{user.email}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={handleSignOut}
+                  className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-950/50"
+                  title="Sign Out"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-col space-y-1">
               {navLinks.map(link => (
                 <a
@@ -164,6 +312,19 @@ export const Navbar = ({ onOpenReservation }) => {
             </div>
 
             <div className="pt-3 border-t border-white/10 flex flex-col gap-2">
+              {user && (
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setIsOrdersModalOpen(true);
+                  }}
+                  className="w-full flex items-center justify-center space-x-2 py-2.5 rounded-xl bg-charcoal-800 hover:bg-charcoal-700 text-white border border-white/10 font-bold text-xs"
+                >
+                  <ShoppingBag className="w-4 h-4 text-fiery" />
+                  <span>My Orders & Live Tracking</span>
+                </button>
+              )}
+
               {isAdmin && (
                 <button
                   onClick={() => {
@@ -177,16 +338,18 @@ export const Navbar = ({ onOpenReservation }) => {
                 </button>
               )}
 
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setIsAuthModalOpen(true);
-                }}
-                className="w-full flex items-center justify-center space-x-2 py-2.5 rounded-xl bg-charcoal-800 text-white border border-white/10 font-bold text-xs"
-              >
-                <User className="w-4 h-4 text-fiery" />
-                <span>{user ? `Account (${user.name})` : 'Sign In / Register'}</span>
-              </button>
+              {!user && (
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setIsAuthModalOpen(true);
+                  }}
+                  className="w-full flex items-center justify-center space-x-2 py-2.5 rounded-xl bg-charcoal-800 text-white border border-white/10 font-bold text-xs"
+                >
+                  <User className="w-4 h-4 text-fiery" />
+                  <span>Sign In / Create Account</span>
+                </button>
+              )}
 
               <button
                 onClick={() => {

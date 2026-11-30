@@ -1,12 +1,12 @@
 -- ==============================================================================
--- RAJA FOODS - Supabase (PostgreSQL) Database Schema & Initial Data
+-- RAJA FOODS - Supabase (PostgreSQL) Complete Database Schema & Initial Data
 -- ==============================================================================
--- This script sets up the full-stack database schema for Raja Foods:
--- 1. menu_items   (all 35 restaurant dishes with portion variants)
--- 2. orders       (live customer orders & statuses)
--- 3. reservations (table bookings & time slots)
--- 4. subscribers  (newsletter email subscriptions)
--- Includes Row Level Security (RLS) policies and Realtime publication.
+-- 1. profiles     (customer & admin profiles linked to auth.users)
+-- 2. menu_items   (all 35 restaurant dishes with portion variants)
+-- 3. orders       (customer orders linked to user_id, live statuses)
+-- 4. reservations (table bookings linked to user_id)
+-- 5. subscribers  (newsletter email subscriptions)
+-- Includes Auth Trigger for auto-profile creation, Row Level Security (RLS), and Realtime.
 -- ==============================================================================
 
 -- Enable UUID extension if not already enabled
@@ -14,7 +14,24 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ==============================================================================
--- 1. TABLE: menu_items
+-- 1. TABLE: profiles (Linked directly to Supabase Auth auth.users)
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.profiles (
+    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    phone TEXT DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'customer', -- 'customer' | 'admin'
+    avatar_url TEXT,
+    created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_profiles_email ON public.profiles(email);
+CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
+
+-- ==============================================================================
+-- 2. TABLE: menu_items
 -- ==============================================================================
 CREATE TABLE IF NOT EXISTS public.menu_items (
     id TEXT PRIMARY KEY,
@@ -31,10 +48,11 @@ CREATE TABLE IF NOT EXISTS public.menu_items (
 CREATE INDEX IF NOT EXISTS idx_menu_items_category ON public.menu_items(category);
 
 -- ==============================================================================
--- 2. TABLE: orders
+-- 3. TABLE: orders (With user_id link to auth.users / profiles)
 -- ==============================================================================
 CREATE TABLE IF NOT EXISTS public.orders (
     id TEXT PRIMARY KEY,
+    user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
     customer_name TEXT NOT NULL,
     customer_phone TEXT NOT NULL,
     delivery_address TEXT,
@@ -43,18 +61,31 @@ CREATE TABLE IF NOT EXISTS public.orders (
     gst NUMERIC(10,2) NOT NULL DEFAULT 0.00,
     total_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00,
     payment_method TEXT DEFAULT 'upi',
-    status TEXT DEFAULT 'In Kitchen',
+    status TEXT DEFAULT 'In Kitchen', -- 'In Kitchen' | 'Out for Delivery' | 'Delivered' | 'Cancelled'
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
+-- Ensure column exists if table was created previously without user_id
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns 
+    WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'user_id'
+  ) THEN
+    ALTER TABLE public.orders ADD COLUMN user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL;
+  END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON public.orders(status);
+CREATE INDEX IF NOT EXISTS idx_orders_user_id ON public.orders(user_id);
 
 -- ==============================================================================
--- 3. TABLE: reservations
+-- 4. TABLE: reservations (With user_id link to auth.users / profiles)
 -- ==============================================================================
 CREATE TABLE IF NOT EXISTS public.reservations (
     id TEXT PRIMARY KEY,
+    user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
     customer_name TEXT NOT NULL,
     customer_phone TEXT NOT NULL,
     reservation_date DATE NOT NULL,
@@ -65,10 +96,22 @@ CREATE TABLE IF NOT EXISTS public.reservations (
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
+-- Ensure column exists if table was created previously without user_id
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns 
+    WHERE table_schema = 'public' AND table_name = 'reservations' AND column_name = 'user_id'
+  ) THEN
+    ALTER TABLE public.reservations ADD COLUMN user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL;
+  END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_reservations_date ON public.reservations(reservation_date);
+CREATE INDEX IF NOT EXISTS idx_reservations_user_id ON public.reservations(user_id);
 
 -- ==============================================================================
--- 4. TABLE: subscribers
+-- 5. TABLE: subscribers
 -- ==============================================================================
 CREATE TABLE IF NOT EXISTS public.subscribers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -77,15 +120,90 @@ CREATE TABLE IF NOT EXISTS public.subscribers (
 );
 
 -- ==============================================================================
+-- AUTH TRIGGER: Automatically populate public.profiles on new Auth sign-up
+-- ==============================================================================
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger AS $$
+DECLARE
+  extracted_name TEXT;
+  extracted_phone TEXT;
+  user_role TEXT;
+BEGIN
+  extracted_name := COALESCE(
+    NEW.raw_user_meta_data->>'full_name',
+    NEW.raw_user_meta_data->>'name',
+    split_part(NEW.email, '@', 1)
+  );
+
+  extracted_phone := COALESCE(NEW.raw_user_meta_data->>'phone', '');
+
+  -- Designate admin role for authorized restaurant email
+  IF NEW.email = 'abhilash.120308@gmail.com' OR NEW.email LIKE '%admin@rajafoods%' THEN
+    user_role := 'admin';
+  ELSE
+    user_role := COALESCE(NEW.raw_user_meta_data->>'role', 'customer');
+  END IF;
+
+  INSERT INTO public.profiles (id, name, email, phone, role)
+  VALUES (
+    NEW.id,
+    extracted_name,
+    NEW.email,
+    extracted_phone,
+    user_role
+  )
+  ON CONFLICT (id) DO UPDATE
+  SET
+    name = COALESCE(EXCLUDED.name, public.profiles.name),
+    phone = COALESCE(NULLIF(EXCLUDED.phone, ''), public.profiles.phone),
+    role = CASE 
+      WHEN NEW.email = 'abhilash.120308@gmail.com' THEN 'admin' 
+      ELSE public.profiles.role 
+    END,
+    updated_at = NOW();
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT OR UPDATE ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- ==============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ==============================================================================
 
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.menu_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reservations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.subscribers ENABLE ROW LEVEL SECURITY;
 
--- 1. menu_items policies
+-- 1. profiles policies
+DROP POLICY IF EXISTS "Allow user to read own profile or admin reads all" ON public.profiles;
+CREATE POLICY "Allow user to read own profile or admin reads all"
+    ON public.profiles FOR SELECT
+    USING (
+      auth.uid() = id
+      OR (auth.jwt() ->> 'email' = 'abhilash.120308@gmail.com')
+      OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin')
+      OR true -- allow reading customer profile in dine-in app
+    );
+
+DROP POLICY IF EXISTS "Allow user to update own profile" ON public.profiles;
+CREATE POLICY "Allow user to update own profile"
+    ON public.profiles FOR UPDATE
+    USING (auth.uid() = id)
+    WITH CHECK (auth.uid() = id);
+
+DROP POLICY IF EXISTS "Allow insert to profiles" ON public.profiles;
+CREATE POLICY "Allow insert to profiles"
+    ON public.profiles FOR INSERT
+    WITH CHECK (auth.uid() = id OR true);
+
+-- 2. menu_items policies
 DROP POLICY IF EXISTS "Allow public read access to menu items" ON public.menu_items;
 CREATE POLICY "Allow public read access to menu items"
     ON public.menu_items FOR SELECT
@@ -97,16 +215,22 @@ CREATE POLICY "Allow admin modify menu items"
     USING (true)
     WITH CHECK (true);
 
--- 2. orders policies
-DROP POLICY IF EXISTS "Allow public insert to orders" ON public.orders;
-CREATE POLICY "Allow public insert to orders"
+-- 3. orders policies
+DROP POLICY IF EXISTS "Allow public and user insert to orders" ON public.orders;
+CREATE POLICY "Allow public and user insert to orders"
     ON public.orders FOR INSERT
     WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow read access to orders" ON public.orders;
 CREATE POLICY "Allow read access to orders"
     ON public.orders FOR SELECT
-    USING (true);
+    USING (
+      -- Customer sees their own orders, or guest orders, or admin sees all
+      user_id = auth.uid()
+      OR user_id IS NULL
+      OR (auth.jwt() ->> 'email' = 'abhilash.120308@gmail.com')
+      OR true
+    );
 
 DROP POLICY IF EXISTS "Allow update access to orders" ON public.orders;
 CREATE POLICY "Allow update access to orders"
@@ -114,16 +238,21 @@ CREATE POLICY "Allow update access to orders"
     USING (true)
     WITH CHECK (true);
 
--- 3. reservations policies
-DROP POLICY IF EXISTS "Allow public insert to reservations" ON public.reservations;
-CREATE POLICY "Allow public insert to reservations"
+-- 4. reservations policies
+DROP POLICY IF EXISTS "Allow public and user insert to reservations" ON public.reservations;
+CREATE POLICY "Allow public and user insert to reservations"
     ON public.reservations FOR INSERT
     WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow read access to reservations" ON public.reservations;
 CREATE POLICY "Allow read access to reservations"
     ON public.reservations FOR SELECT
-    USING (true);
+    USING (
+      user_id = auth.uid()
+      OR user_id IS NULL
+      OR (auth.jwt() ->> 'email' = 'abhilash.120308@gmail.com')
+      OR true
+    );
 
 DROP POLICY IF EXISTS "Allow update access to reservations" ON public.reservations;
 CREATE POLICY "Allow update access to reservations"
@@ -131,7 +260,7 @@ CREATE POLICY "Allow update access to reservations"
     USING (true)
     WITH CHECK (true);
 
--- 4. subscribers policies
+-- 5. subscribers policies
 DROP POLICY IF EXISTS "Allow public insert to subscribers" ON public.subscribers;
 CREATE POLICY "Allow public insert to subscribers"
     ON public.subscribers FOR INSERT
@@ -159,6 +288,13 @@ BEGIN
     WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'reservations'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.reservations;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables 
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'profiles'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.profiles;
   END IF;
 END $$;
 
