@@ -16,6 +16,7 @@ import { CATEGORIES, MENU_ITEMS, DEFAULT_FOOD_IMAGE } from '../data/menuData';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
+import { supabaseService } from '../services/supabaseService';
 
 export const MenuSection = () => {
   const { addToCart, updateQuantity, getItemQuantity } = useCart();
@@ -32,15 +33,20 @@ export const MenuSection = () => {
   const [selectedPortions, setSelectedPortions] = useState({});
 
   useEffect(() => {
-    // Fetch live menu from Node.js backend
-    api.getMenu().then((res) => {
-      if (res && res.data && res.data.length > 0) {
-        setMenuItems(res.data);
+    // Try Supabase database first, fallback to Node.js backend or local dataset
+    supabaseService.getMenuItems().then((items) => {
+      if (items && items.length > 0) {
+        setMenuItems(items);
         setIsLiveFromBackend(true);
+        return;
       }
-    }).catch(() => {
-      // Fallback kept
-    });
+      api.getMenu().then((res) => {
+        if (res && res.data && res.data.length > 0) {
+          setMenuItems(res.data);
+          setIsLiveFromBackend(true);
+        }
+      }).catch(() => {});
+    }).catch(() => {});
   }, []);
 
   const iconMap = {

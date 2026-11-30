@@ -16,6 +16,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
+import { supabaseService } from '../services/supabaseService';
 import { SpotFoodLogo } from './SpotFoodLogo';
 
 export const CheckoutModal = ({ isOpen, onClose, onOrderSuccess }) => {
@@ -81,27 +82,18 @@ export const CheckoutModal = ({ isOpen, onClose, onOrderSuccess }) => {
       deliveryType,
     };
 
-    // Attempt remote backend API call first
-    api.createOrder(payload).then((res) => {
-      let orderDetails;
-      if (res && res.order) {
-        orderDetails = res.order;
-      } else {
-        const orderId = 'RF-' + Math.floor(10000 + Math.random() * 90000);
-        orderDetails = {
-          orderId,
-          ...payload,
-          totalPaid: grandTotal,
-          placedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          estimatedTime: '25-30 mins',
-        };
-      }
+    // Save directly to Supabase orders table (with automatic graceful fallback)
+    supabaseService.createOrder(payload).then((res) => {
+      const orderDetails = res.order;
+      // Also notify local backend in background if active
+      api.createOrder(payload).catch(() => {});
 
       setIsSubmitting(false);
       clearCart();
       onOrderSuccess(orderDetails);
       addToast(`🎉 Order ${orderDetails.orderId} placed successfully!`, 'success');
-    }).catch(() => {
+    }).catch((err) => {
+      console.warn('Order submission error:', err);
       const orderId = 'RF-' + Math.floor(10000 + Math.random() * 90000);
       const fallbackDetails = {
         orderId,

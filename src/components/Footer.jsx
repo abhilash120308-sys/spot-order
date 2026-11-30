@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { InstagramIcon, FacebookIcon, TwitterIcon, YoutubeIcon } from './SocialIcons';
 import { useToast } from '../context/ToastContext';
+import { supabaseService } from '../services/supabaseService';
 import { SpotFoodLogo } from './SpotFoodLogo';
 
 export const Footer = ({ onOpenReservation }) => {
@@ -23,6 +24,8 @@ export const Footer = ({ onOpenReservation }) => {
       addToast('Please enter a valid email address.', 'error');
       return;
     }
+    // Save subscriber to Supabase subscribers table
+    supabaseService.addSubscriber(email.trim()).catch(() => {});
     addToast('🎉 Welcome to Raja\'s Foods Club! Check your inbox for 20% off.', 'success');
     setEmail('');
   };

@@ -16,6 +16,7 @@ import {
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { supabaseService } from '../services/supabaseService';
 import { SpotFoodLogo } from './SpotFoodLogo';
 
 export const TableReservation = () => {
@@ -73,18 +74,15 @@ export const TableReservation = () => {
     }
 
     setIsSubmitting(true);
-    api.createReservation(formData).then((res) => {
-      let confirmation;
-      if (res && res.reservation) {
-        confirmation = res.reservation;
-      } else {
-        const refCode = 'TBL-' + Math.floor(1000 + Math.random() * 9000);
-        confirmation = { refCode, ...formData };
-      }
+    // Save table booking directly to Supabase reservations table
+    supabaseService.createReservation(formData).then((res) => {
+      const confirmation = res.reservation;
+      api.createReservation(formData).catch(() => {});
       setBookingConfirmed(confirmation);
       setIsSubmitting(false);
       addToast(`🎉 Table reserved! Reference: ${confirmation.refCode}`, 'success');
-    }).catch(() => {
+    }).catch((err) => {
+      console.warn('Reservation booking error:', err);
       const refCode = 'TBL-' + Math.floor(1000 + Math.random() * 9000);
       const confirmation = { refCode, ...formData };
       setBookingConfirmed(confirmation);

@@ -13,6 +13,7 @@ import {
   RefreshCw 
 } from 'lucide-react';
 import { api } from '../services/api';
+import { supabaseService } from '../services/supabaseService';
 import { useToast } from '../context/ToastContext';
 import { SpotFoodLogo } from './SpotFoodLogo';
 
@@ -78,12 +79,59 @@ export const AdminModal = ({ isOpen, onClose }) => {
   ]);
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return;
+
+    loadData();
+
+    // Subscribe to real-time order updates via Supabase
+    const unsubscribe = supabaseService.subscribeToOrders(() => {
       loadData();
-    }
+    });
+
+    return () => {
+      if (typeof unsubscribe === 'function') {
+        unsubscribe();
+      }
+    };
   }, [isOpen]);
 
   const loadData = async () => {
+    // 1. Check Supabase persistent storage first
+    if (supabaseService.isReady()) {
+      try {
+        const [sbOrders, sbReservations] = await Promise.all([
+          supabaseService.getOrders(),
+          supabaseService.getReservations(),
+        ]);
+
+        if (sbOrders && sbOrders.length > 0) {
+          setOrders(sbOrders);
+          const revenue = sbOrders.reduce((sum, o) => sum + (Number(o.grandTotal) || 0), 0);
+          const active = sbOrders.filter(
+            (o) => o.orderStatus !== 'delivered' && o.orderStatus !== 'cancelled'
+          ).length;
+          const uniqueCustomers = new Set(sbOrders.map((o) => o.customer?.phone).filter(Boolean)).size;
+
+          setStats({
+            totalOrders: sbOrders.length,
+            totalRevenue: Math.round(revenue),
+            activeOrders: active,
+            totalUsers: Math.max(uniqueCustomers, 4),
+            totalReservations: sbReservations ? sbReservations.length : 0,
+          });
+        }
+
+        if (sbReservations && sbReservations.length > 0) {
+          setReservations(sbReservations);
+        }
+
+        if (sbOrders || sbReservations) return;
+      } catch (err) {
+        console.warn('[Admin Dashboard] Supabase load error:', err);
+      }
+    }
+
+    // 2. Fallback to Node.js backend if Supabase not ready or empty
     try {
       const statsRes = await api.getAdminStats();
       if (statsRes && statsRes.data) {
@@ -98,20 +146,31 @@ export const AdminModal = ({ isOpen, onClose }) => {
         setReservations(resRes.data);
       }
     } catch {
-      // Keep mock data if server not active
+      // Keep initial seed data if server not active
     }
   };
 
   const handleUpdateStatus = async (orderId, newStatus) => {
+    // Update Supabase and local backend
     try {
-      await api.updateOrderStatus(orderId, newStatus);
-    } catch {
-      // local update
+      await supabaseService.updateOrderStatus(orderId, newStatus);
+      api.updateOrderStatus(orderId, newStatus).catch(() => {});
+    } catch (err) {
+      console.warn('Update status error:', err);
     }
+
     setOrders(prev =>
       prev.map(o => (o.orderId === orderId ? { ...o, orderStatus: newStatus } : o))
     );
-    addToast(`Order ${orderId} updated to "${newStatus}"`, 'success');
+
+    const titleMap = {
+      received: 'Received',
+      in_kitchen: 'In Kitchen',
+      out_for_delivery: 'Out for Delivery',
+      delivered: 'Delivered',
+      cancelled: 'Cancelled'
+    };
+    addToast(`Order ${orderId} updated to "${titleMap[newStatus] || newStatus}"`, 'success');
   };
 
   if (!isOpen) return null;
@@ -138,6 +197,17 @@ export const AdminModal = ({ isOpen, onClose }) => {
                 <span className="px-2 py-0.5 rounded-md bg-gold/20 text-gold text-[10px] font-bold uppercase tracking-wider border border-gold/30">
                   Admin
                 </span>
+                {supabaseService.isReady() ? (
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 text-[10px] font-bold border border-emerald-500/30">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    Supabase Live
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 text-[10px] font-bold border border-amber-500/30">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    Local Database Mode
+                  </span>
+                )}
               </div>
               <p className="text-xs text-gray-400">Live order dispatching, booking management & revenue analytics</p>
             </div>

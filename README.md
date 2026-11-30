@@ -9,9 +9,28 @@ Raja's Foods is a full-stack food discovery, online food ordering, and table res
 ## 🏗️ Architecture & Technology Stack
 
 - **Frontend**: React 18 + Vite, Tailwind CSS, Lucide Icons, Canvas Confetti.
-- **Backend**: Node.js + Express.js REST APIs.
-- **Database**: MongoDB (Mongoose schemas) with seamless high-speed in-memory persistence fallback for immediate zero-config execution.
+- **Cloud Database**: **Supabase (PostgreSQL)** with Row Level Security (RLS) & Realtime publication.
+- **Backend / Fallback**: Node.js + Express.js REST APIs with high-speed in-memory engine fallback.
 - **Authentication**: JWT (JSON Web Tokens) with bcrypt password hashing and role-based access control (`customer` vs `admin`).
+
+---
+
+## ⚡ Supabase (PostgreSQL) Integration
+
+Raja Foods connects directly to **Supabase** for real-time cloud data persistence:
+- **`menu_items`**: 35 restaurant dishes with portion variants (JSONB), spice tags, and high-res imagery.
+- **`orders`**: Live customer checkout orders, order tracking, and live revenue analytics.
+- **`reservations`**: Instant table reservations with reference codes and guest requests.
+- **`subscribers`**: Newsletter email subscribers list.
+
+### Setup Steps:
+1. Run the ready-made migration script `supabase/schema.sql` in your Supabase project's **SQL Editor**.
+2. Add your Supabase credentials to `.env`:
+   ```env
+   VITE_SUPABASE_URL=https://your-project-id.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-anon-public-key
+   ```
+3. Restart Vite (`npm run fullstack` or `npm run dev`).
 
 ---
 
